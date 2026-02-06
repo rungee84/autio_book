@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+
+{% block title %}Generate Audio — Story Narrator{% endblock %}
+
+{% block content %}
+<h1>Generate Audio</h1>
+<p class="text-muted mb-2">
+  <strong>{{ series.name }}</strong> —
+  {{ chapter.title or ('Chapter ' ~ chapter.chapter_number if chapter.chapter_number else 'Untitled') }}
+</p>
+
+<div class="card" id="generate-card">
+  {# ── Pre-generation state ───────────────────────────────── #}
+  <div id="pre-generate">
+    <p>Ready to generate audio for this chapter ({{ segment_count }} segments).</p>
+    <form method="POST" action="{{ url_for('main.generate', chapter_id=chapter.id) }}" id="generate-form" class="mt-2">
+      <button type="submit" class="btn btn-primary" id="generate-btn">
+        🎙 Start Audio Generation
+      </button>
+    </form>
+  </div>
+
+  {# ── Progress state (shown after form submit) ───────────── #}
+  <div id="progress-section" style="display: none;">
+    <p id="progress-text">Generating audio… <span id="progress-detail">0 / {{ segment_count }}</span></p>
+
+    <div style="
+      background: var(--bg-input);
+      border-radius: var(--radius);
+      height: 24px;
+      margin: 1rem 0;
+      overflow: hidden;
+    ">
+      <div id="progress-bar" style="
+        background: var(--accent);
+        height: 100%;
+        width: 0%;
+        transition: width 0.3s ease;
+        border-radius: var(--radius);
+      "></div>
+    </div>
+
+    <p class="text-sm text-muted" id="progress-status">Starting…</p>
+  </div>
+</div>
+
+<div class="mt-2">
+  <a href="{{ url_for('main.review', chapter_id=chapter.id) }}" class="btn btn-secondary">← Back to Review</a>
+</div>
+{% endblock %}
+
+{% block extra_head %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  const form = document.getElementById('generate-form');
+  const preGenerate = document.getElementById('pre-generate');
+  const progressSection = document.getElementById('progress-section');
+  const progressBar = document.getElementById('progress-bar');
+  const progressDetail = document.getElementById('progress-detail');
+  const progressStatus = document.getElementById('progress-status');
+  const generateBtn = document.getElementById('generate-btn');
+
+  let polling = false;
+
+  form.addEventListener('submit', function() {
+    // Show progress UI
+    generateBtn.disabled = true;
+    generateBtn.textContent = 'Generating…';
+    preGenerate.style.display = 'none';
+    progressSection.style.display = 'block';
+
+    // Start polling for progress
+    polling = true;
+    pollProgress();
+  });
+
+  function pollProgress() {
+    if (!polling) return;
+
+    fetch('{{ url_for("main.status", chapter_id=chapter.id) }}')
+      .then(function(resp) { return resp.json(); })
+      .then(function(data) {
+        if (data.status === 'generating') {
+          var pct = data.total > 0 ? Math.round((data.current / data.total) * 100) : 0;
+          progressBar.style.width = pct + '%';
+          progressDetail.textContent = data.current + ' / ' + data.total;
+          progressStatus.textContent = 'Generating segment ' + data.current + ' of ' + data.total + '…';
+          setTimeout(pollProgress, 1500);
+        } else if (data.status === 'complete') {
+          progressBar.style.width = '100%';
+          progressDetail.textContent = data.total + ' / ' + data.total;
+          progressStatus.textContent = 'Complete! Redirecting to player…';
+          polling = false;
+          // The form POST will redirect, so this is a fallback
+          setTimeout(function() {
+            window.location.href = '{{ url_for("main.player", chapter_id=chapter.id) }}';
+          }, 1000);
+        } else if (data.status === 'error') {
+          progressStatus.textContent = 'An error occurred during generation.';
+          progressStatus.style.color = 'var(--error)';
+          polling = false;
+        } else {
+          // not_started or unknown — keep polling briefly
+          setTimeout(pollProgress, 2000);
+        }
+      })
+      .catch(function() {
+        // Network error — retry
+        setTimeout(pollProgress, 3000);
+      });
+  }
+});
+</script>
+{% endblock %}

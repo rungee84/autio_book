@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+
+{% block title %}Player — {{ chapter.title or 'Chapter' }} — Story Narrator{% endblock %}
+
+{% block content %}
+<h1>Audio Player</h1>
+<p class="text-muted mb-2">
+  <strong>{{ series.name }}</strong> —
+  {{ chapter.title or ('Chapter ' ~ chapter.chapter_number if chapter.chapter_number else 'Untitled') }}
+</p>
+
+{% if has_audio %}
+  {# ── Audio Player ───────────────────────────────────────── #}
+  <div class="card">
+    <h3>🎧 Listen</h3>
+    <audio controls preload="metadata" style="width: 100%; margin-top: 0.75rem;">
+      <source src="{{ url_for('main.download', chapter_id=chapter.id) }}" type="audio/mpeg">
+      Your browser does not support the audio element.
+    </audio>
+  </div>
+
+  {# ── Download ───────────────────────────────────────────── #}
+  <div class="card">
+    <div class="flex flex-between">
+      <div>
+        <h3>Download</h3>
+        <p class="text-sm text-muted">Save the audio file to listen on any device.</p>
+      </div>
+      <a href="{{ url_for('main.download', chapter_id=chapter.id) }}" class="btn btn-primary">
+        ⬇ Download Audio
+      </a>
+    </div>
+  </div>
+
+{% else %}
+  {# ── No Audio Generated ─────────────────────────────────── #}
+  <div class="card">
+    <p>Audio has not been generated for this chapter yet.</p>
+    <div class="mt-2">
+      <a href="{{ url_for('main.generate_get', chapter_id=chapter.id) }}" class="btn btn-primary">
+        🎙 Generate Audio
+      </a>
+    </div>
+  </div>
+{% endif %}
+
+{# ── Navigation ───────────────────────────────────────────── #}
+<div class="flex flex-gap mt-2">
+  <a href="{{ url_for('main.review', chapter_id=chapter.id) }}" class="btn btn-secondary">← Back to Review</a>
+  <a href="{{ url_for('main.home') }}" class="btn btn-secondary">Home</a>
+</div>
+{% endblock %}

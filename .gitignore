@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.eggs/
+*.egg
+
+# Virtual environments
+venv/
+.venv/
+env/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Model files (large binaries)
+*.onnx
+*.bin
+
+# Data and output
+data/
+output/
+
+# Test artifacts
+.pytest_cache/
+
+# OS files
+Thumbs.db
+.DS_Store
+
+# Environment
+.env
+
+# Local tool settings
+.claude/settings.local.json

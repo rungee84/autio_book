@@ -1,0 +1,173 @@
+{% extends "base.html" %}
+
+{% block title %}Voices — {{ series.name }} — Story Narrator{% endblock %}
+
+{% block content %}
+<div class="flex flex-between mb-2">
+  <div>
+    <h1>Voice Management</h1>
+    <p class="text-muted">{{ series.name }}</p>
+  </div>
+  <a href="{{ url_for('main.home') }}" class="btn btn-secondary btn-sm">← Back to Home</a>
+</div>
+
+<form method="POST" action="{{ url_for('main.voices_post', series_id=series.id) }}">
+
+  <!-- Series Settings -->
+  <div class="card">
+    <h3 class="mb-1">Series Settings</h3>
+
+    <div class="flex flex-gap flex-wrap">
+      <div style="flex: 1; min-width: 250px;">
+        <label for="narrator_voice">Narrator Voice</label>
+        <div class="flex flex-gap" style="align-items: center;">
+          <select name="narrator_voice" id="narrator_voice" style="flex: 1; margin-bottom: 0;">
+            <optgroup label="Male Voices">
+              {% for v in voice_pools.male %}
+              <option value="{{ v }}" {% if v == series.narrator_voice_id %}selected{% endif %}>{{ v }}</option>
+              {% endfor %}
+            </optgroup>
+            <optgroup label="Female Voices">
+              {% for v in voice_pools.female %}
+              <option value="{{ v }}" {% if v == series.narrator_voice_id %}selected{% endif %}>{{ v }}</option>
+              {% endfor %}
+            </optgroup>
+          </select>
+          <button type="button" class="btn btn-secondary btn-sm preview-btn"
+                  data-voice-select="narrator_voice"
+                  title="Preview narrator voice">
+            🔊
+          </button>
+        </div>
+      </div>
+
+      <div style="flex: 1; min-width: 250px;">
+        <label for="inner_monologue_mode">Inner Monologue Mode</label>
+        <select name="inner_monologue_mode" id="inner_monologue_mode">
+          <option value="narrator" {% if series.inner_monologue_mode == 'narrator' %}selected{% endif %}>
+            Narrator — inner thoughts read by narrator voice
+          </option>
+          <option value="character" {% if series.inner_monologue_mode == 'character' %}selected{% endif %}>
+            Character — inner thoughts read by character's voice
+          </option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <!-- Character Voice Assignments -->
+  <div class="card">
+    <h3 class="mb-1">Character Voice Assignments</h3>
+
+    {% if assignments %}
+    <table>
+      <thead>
+        <tr>
+          <th>Character</th>
+          <th>Voice</th>
+          <th>Preview</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for character, voice_id in assignments.items() %}
+        <tr>
+          <td>{{ character }}</td>
+          <td>
+            <select name="voice_{{ character }}" id="voice_{{ character }}" style="margin-bottom: 0;">
+              <optgroup label="Male Voices">
+                {% for v in voice_pools.male %}
+                <option value="{{ v }}" {% if v == voice_id %}selected{% endif %}>{{ v }}</option>
+                {% endfor %}
+              </optgroup>
+              <optgroup label="Female Voices">
+                {% for v in voice_pools.female %}
+                <option value="{{ v }}" {% if v == voice_id %}selected{% endif %}>{{ v }}</option>
+                {% endfor %}
+              </optgroup>
+            </select>
+          </td>
+          <td>
+            <button type="button" class="btn btn-secondary btn-sm preview-btn"
+                    data-voice-select="voice_{{ character }}"
+                    title="Preview voice for {{ character }}">
+              🔊
+            </button>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="text-muted">No voice assignments yet. Process a chapter to assign voices to characters.</p>
+    {% endif %}
+  </div>
+
+  <button type="submit" class="btn btn-primary">Save Voice Settings</button>
+</form>
+
+<!-- Audio preview player (hidden) -->
+<audio id="preview-player" style="display: none;"></audio>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  const previewPlayer = document.getElementById('preview-player');
+  const sampleText = 'The sun rose over the distant mountains, casting golden light across the valley below.';
+
+  document.querySelectorAll('.preview-btn').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      const selectId = this.getAttribute('data-voice-select');
+      const selectEl = document.getElementById(selectId);
+      if (!selectEl) return;
+
+      const voiceId = selectEl.value;
+      if (!voiceId) return;
+
+      // Show loading state
+      this.classList.add('loading');
+      this.textContent = '⏳';
+      const buttonRef = this;
+
+      fetch('{{ url_for("main.preview_voice") }}', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ voice_id: voiceId, text: sampleText })
+      })
+      .then(function(response) {
+        if (!response.ok) {
+          return response.json().then(function(data) {
+            throw new Error(data.error || 'Preview failed');
+          });
+        }
+        return response.blob();
+      })
+      .then(function(blob) {
+        const url = URL.createObjectURL(blob);
+        previewPlayer.src = url;
+        previewPlayer.play();
+        buttonRef.classList.remove('loading');
+        buttonRef.textContent = '🔊';
+      })
+      .catch(function(err) {
+        alert('Voice preview failed: ' + err.message);
+        buttonRef.classList.remove('loading');
+        buttonRef.textContent = '🔊';
+      });
+    });
+  });
+});
+</script>
+
+{% endblock %}
+
+{% block extra_head %}
+<style>
+  .preview-btn {
+    white-space: nowrap;
+    min-width: 40px;
+  }
+  .preview-btn.loading {
+    opacity: 0.5;
+    pointer-events: none;
+  }
+</style>
+{% endblock %}

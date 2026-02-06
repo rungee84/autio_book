@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+
+{% block title %}Upload Chapter — Story Narrator{% endblock %}
+
+{% block content %}
+<h1>Upload Chapter</h1>
+<p class="text-muted mb-2">Paste chapter text or upload a .txt file to begin the audio generation pipeline.</p>
+
+{# ── New Series Form ──────────────────────────────────────── #}
+<div class="card">
+  <h3>Create New Series</h3>
+  <form method="POST" action="{{ url_for('main.series_new') }}" class="inline-form mt-1">
+    <div style="flex: 1;">
+      <label for="series_name">Series Name</label>
+      <input type="text" id="series_name" name="series_name" placeholder="e.g. The Wandering Inn" required>
+    </div>
+    <button type="submit" class="btn btn-secondary btn-sm">Create Series</button>
+  </form>
+</div>
+
+{# ── Upload Form ──────────────────────────────────────────── #}
+<div class="card">
+  <h3>Upload Chapter Text</h3>
+  <form method="POST" action="{{ url_for('main.upload_post') }}" enctype="multipart/form-data" class="mt-1">
+
+    {# Series selection #}
+    <label for="series_id">Series</label>
+    <select id="series_id" name="series_id" required>
+      <option value="">— Select a series —</option>
+      {% for s in series_list %}
+        <option value="{{ s.id }}"
+          {% if request.args.get('series_id')|string == s.id|string %}selected{% endif %}
+        >{{ s.name }}</option>
+      {% endfor %}
+    </select>
+
+    {# Chapter metadata #}
+    <div class="flex flex-gap">
+      <div style="flex: 2;">
+        <label for="title">Chapter Title <span class="text-muted">(optional)</span></label>
+        <input type="text" id="title" name="title" placeholder="e.g. Chapter 1: The Beginning">
+      </div>
+      <div style="flex: 1;">
+        <label for="chapter_number">Chapter # <span class="text-muted">(optional)</span></label>
+        <input type="number" id="chapter_number" name="chapter_number" min="1" placeholder="1">
+      </div>
+    </div>
+
+    {# Text input #}
+    <label for="chapter_text">Chapter Text</label>
+    <textarea id="chapter_text" name="chapter_text" rows="14"
+              placeholder="Paste your chapter text here. HTML from Royal Road is accepted — tags will be stripped automatically."></textarea>
+
+    {# File upload #}
+    <label for="file">Or upload a .txt file</label>
+    <input type="file" id="file" name="file" accept=".txt,text/plain">
+    <p class="text-sm text-muted mb-2">If a file is uploaded, it takes priority over pasted text.</p>
+
+    <button type="submit" class="btn btn-primary">Upload &amp; Identify Speakers</button>
+  </form>
+</div>
+{% endblock %}

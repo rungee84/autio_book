@@ -1,0 +1,298 @@
+{% extends "base.html" %}
+
+{% block title %}Review — {{ chapter.title or 'Chapter' }} — Story Narrator{% endblock %}
+
+{% block content %}
+<h1>Review Segments</h1>
+<p class="text-muted mb-2">
+  <strong>{{ series.name }}</strong> —
+  {{ chapter.title or ('Chapter ' ~ chapter.chapter_number if chapter.chapter_number else 'Untitled') }}
+</p>
+
+{# ── Validation Banner ────────────────────────────────────── #}
+{% if not validation_result.is_valid %}
+<div class="flash warning">
+  <strong>⚠ Validation Issues</strong>
+  {% if not validation_result.completeness_ok %}
+    <br>Completeness check failed (similarity: {{ "%.1f"|format((validation_result.similarity_score or 0) * 100) }}%).
+    Some text may be missing or duplicated.
+  {% endif %}
+  {% if validation_result.unknown_speakers %}
+    <br>Unknown speakers: {{ validation_result.unknown_speakers | join(', ') }}
+  {% endif %}
+  {% if validation_result.structural_issues %}
+    <br>Structural issues: {{ validation_result.structural_issues | join('; ') }}
+  {% endif %}
+</div>
+{% endif %}
+
+{# ── All voice IDs for dropdowns ──────────────────────────── #}
+{% set all_voices = voice_pools.male + voice_pools.female %}
+
+<form method="POST" action="{{ url_for('main.review_post', chapter_id=chapter.id) }}">
+
+  {# ── Voice Assignments ──────────────────────────────────── #}
+  <div class="card">
+    <h3>Voice Assignments</h3>
+
+    <div class="mt-1">
+      <label for="narrator_voice">Narrator Voice</label>
+      <select id="narrator_voice" name="narrator_voice">
+        {% for v in all_voices %}
+          <option value="{{ v }}" {% if v == narrator_voice %}selected{% endif %}>{{ v }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    {% for char in roster %}
+    <div class="flex flex-gap flex-wrap mt-1" style="align-items: center;">
+      <div style="flex: 1; min-width: 150px;">
+        <strong>{{ char.name }}</strong>
+        <span class="text-sm text-muted">{{ char.description }}</span>
+      </div>
+      <div style="flex: 1; min-width: 200px;">
+        <label for="voice_{{ char.name }}">Voice</label>
+        <select id="voice_{{ char.name }}" name="voice_{{ char.name }}">
+          {% for v in all_voices %}
+            <option value="{{ v }}"
+              {% if assignments.get(char.name) == v %}selected{% endif %}
+            >{{ v }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    {% endfor %}
+
+    {% if new_characters %}
+    <p class="text-sm text-muted mt-1">
+      <em>New characters (not previously assigned): {{ new_characters | map(attribute='name') | join(', ') }}</em>
+    </p>
+    {% endif %}
+  </div>
+
+  {# ── Segment List ───────────────────────────────────────── #}
+  <div class="card">
+    <h3>Segments (<span id="segment-count">{{ segments | length }}</span>)</h3>
+
+    {# Build speaker list for dropdowns: roster names + Narrator #}
+    {% set speaker_options = ['Narrator'] %}
+    {% for char in roster %}
+      {% if speaker_options.append(char.name) %}{% endif %}
+    {% endfor %}
+
+    {# Store speaker options in a hidden element for JS to read #}
+    <script type="application/json" id="speaker-options-data">{{ speaker_options | tojson }}</script>
+
+    <div class="mt-1" id="segments-container">
+      {% for seg in segments %}
+      <div class="segment-row" data-seg-index="{{ loop.index0 }}" style="
+        padding: 0.75rem 0;
+        border-bottom: 1px solid var(--border);
+      ">
+        <div class="flex flex-gap" style="align-items: flex-start;">
+          <div style="min-width: 180px;">
+            <label class="text-sm">Speaker</label>
+            <select class="seg-speaker"
+                    name="segment_speaker_{{ loop.index0 }}"
+                    style="margin-bottom: 0;">
+              {% for sp in speaker_options %}
+                <option value="{{ sp }}"
+                  {% if seg.speaker == sp or (seg.speaker|lower == 'narrator' and sp == 'Narrator') %}selected{% endif %}
+                >{{ sp }}</option>
+              {% endfor %}
+            </select>
+            <div class="mt-1" style="display: flex; gap: 0.25rem; flex-wrap: wrap;">
+              <button type="button" class="btn btn-sm btn-secondary btn-split" title="Split segment at cursor position">✂ Split</button>
+              <button type="button" class="btn btn-sm btn-secondary btn-merge" title="Merge with next segment">⊕ Merge ↓</button>
+            </div>
+          </div>
+          <div style="flex: 1;">
+            <span class="text-sm text-muted seg-number">#{{ loop.index }}</span>
+            <textarea class="seg-text" name="segment_text_{{ loop.index0 }}"
+                      rows="3"
+                      style="margin-top: 0.25rem; white-space: pre-wrap; margin-bottom: 0;">{{ seg.text }}</textarea>
+          </div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  {# ── Actions ────────────────────────────────────────────── #}
+  <div class="flex flex-gap mt-2">
+    <button type="submit" class="btn btn-primary">Confirm &amp; Generate Audio</button>
+    <a href="{{ url_for('main.upload_get') }}" class="btn btn-secondary">Back to Upload</a>
+  </div>
+</form>
+{% endblock %}
+
+{% block extra_head %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  var container = document.getElementById('segments-container');
+  var speakerOptions = JSON.parse(document.getElementById('speaker-options-data').textContent);
+
+  // ── Re-index all segments after split/merge ──────────────
+  function reindex() {
+    var rows = container.querySelectorAll('.segment-row');
+    rows.forEach(function(row, i) {
+      row.setAttribute('data-seg-index', i);
+      row.querySelector('.seg-speaker').name = 'segment_speaker_' + i;
+      row.querySelector('.seg-text').name = 'segment_text_' + i;
+      row.querySelector('.seg-number').textContent = '#' + (i + 1);
+    });
+    document.getElementById('segment-count').textContent = rows.length;
+  }
+
+  // ── Build a speaker <select> element ─────────────────────
+  function makeSpeakerSelect(selectedValue) {
+    var sel = document.createElement('select');
+    sel.className = 'seg-speaker';
+    sel.style.marginBottom = '0';
+    speakerOptions.forEach(function(sp) {
+      var opt = document.createElement('option');
+      opt.value = sp;
+      opt.textContent = sp;
+      if (sp === selectedValue || (sp === 'Narrator' && selectedValue.toLowerCase() === 'narrator')) {
+        opt.selected = true;
+      }
+      sel.appendChild(opt);
+    });
+    return sel;
+  }
+
+  // ── Create a new segment row element ─────────────────────
+  function createSegmentRow(speaker, text, index) {
+    var row = document.createElement('div');
+    row.className = 'segment-row';
+    row.setAttribute('data-seg-index', index);
+    row.style.cssText = 'padding: 0.75rem 0; border-bottom: 1px solid var(--border);';
+
+    var flex = document.createElement('div');
+    flex.className = 'flex flex-gap';
+    flex.style.alignItems = 'flex-start';
+
+    // Left column: speaker + buttons
+    var leftCol = document.createElement('div');
+    leftCol.style.minWidth = '180px';
+
+    var label = document.createElement('label');
+    label.className = 'text-sm';
+    label.textContent = 'Speaker';
+    leftCol.appendChild(label);
+
+    var sel = makeSpeakerSelect(speaker);
+    sel.name = 'segment_speaker_' + index;
+    leftCol.appendChild(sel);
+
+    var btnDiv = document.createElement('div');
+    btnDiv.className = 'mt-1';
+    btnDiv.style.cssText = 'display: flex; gap: 0.25rem; flex-wrap: wrap;';
+
+    var splitBtn = document.createElement('button');
+    splitBtn.type = 'button';
+    splitBtn.className = 'btn btn-sm btn-secondary btn-split';
+    splitBtn.title = 'Split segment at cursor position';
+    splitBtn.textContent = '✂ Split';
+    btnDiv.appendChild(splitBtn);
+
+    var mergeBtn = document.createElement('button');
+    mergeBtn.type = 'button';
+    mergeBtn.className = 'btn btn-sm btn-secondary btn-merge';
+    mergeBtn.title = 'Merge with next segment';
+    mergeBtn.textContent = '⊕ Merge ↓';
+    btnDiv.appendChild(mergeBtn);
+
+    leftCol.appendChild(btnDiv);
+
+    // Right column: number + textarea
+    var rightCol = document.createElement('div');
+    rightCol.style.flex = '1';
+
+    var numSpan = document.createElement('span');
+    numSpan.className = 'text-sm text-muted seg-number';
+    numSpan.textContent = '#' + (index + 1);
+    rightCol.appendChild(numSpan);
+
+    var ta = document.createElement('textarea');
+    ta.className = 'seg-text';
+    ta.name = 'segment_text_' + index;
+    ta.rows = 3;
+    ta.style.cssText = 'margin-top: 0.25rem; white-space: pre-wrap; margin-bottom: 0;';
+    ta.value = text;
+    rightCol.appendChild(ta);
+
+    flex.appendChild(leftCol);
+    flex.appendChild(rightCol);
+    row.appendChild(flex);
+
+    return row;
+  }
+
+  // ── Split handler ────────────────────────────────────────
+  container.addEventListener('click', function(e) {
+    var btn = e.target.closest('.btn-split');
+    if (!btn) return;
+
+    var row = btn.closest('.segment-row');
+    var textarea = row.querySelector('.seg-text');
+    var text = textarea.value;
+    var cursorPos = textarea.selectionStart;
+
+    // If cursor is at start or end, don't split
+    if (cursorPos === 0 || cursorPos >= text.length) {
+      alert('Place your cursor in the text where you want to split.');
+      return;
+    }
+
+    var textBefore = text.substring(0, cursorPos).trimEnd();
+    var textAfter = text.substring(cursorPos).trimStart();
+
+    if (!textBefore || !textAfter) {
+      alert('Split would create an empty segment. Place cursor elsewhere.');
+      return;
+    }
+
+    // Update current row text
+    textarea.value = textBefore;
+
+    // Create new row with the second half
+    var speaker = row.querySelector('.seg-speaker').value;
+    var idx = parseInt(row.getAttribute('data-seg-index'));
+    var newRow = createSegmentRow(speaker, textAfter, idx + 1);
+
+    // Insert after current row
+    row.after(newRow);
+
+    // Re-index all segments
+    reindex();
+  });
+
+  // ── Merge handler ────────────────────────────────────────
+  container.addEventListener('click', function(e) {
+    var btn = e.target.closest('.btn-merge');
+    if (!btn) return;
+
+    var row = btn.closest('.segment-row');
+    var nextRow = row.nextElementSibling;
+
+    if (!nextRow || !nextRow.classList.contains('segment-row')) {
+      alert('No next segment to merge with.');
+      return;
+    }
+
+    var textarea = row.querySelector('.seg-text');
+    var nextTextarea = nextRow.querySelector('.seg-text');
+
+    // Combine text with a space separator
+    textarea.value = textarea.value.trimEnd() + ' ' + nextTextarea.value.trimStart();
+
+    // Remove the next row
+    nextRow.remove();
+
+    // Re-index all segments
+    reindex();
+  });
+});
+</script>
+{% endblock %}
